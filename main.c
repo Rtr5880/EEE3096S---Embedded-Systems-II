@@ -6,7 +6,7 @@
   ******************************************************************************
   * @attention
   *
-  * Copyright (c) 2023 STMicroelectronics.
+  * Copyright (c) 2025 STMicroelectronics.
   * All rights reserved.
   *
   * This software is licensed under terms that can be found in the LICENSE file
@@ -27,7 +27,7 @@
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
-
+#define MAX_ITER 100
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
@@ -41,160 +41,38 @@
 /* USER CODE END PM */
 
 /* Private variables ---------------------------------------------------------*/
-TIM_HandleTypeDef htim16;
 
 /* USER CODE BEGIN PV */
-// TODO: Define input variables
-uint8_t current_led = 0; // current LED position 0-7
-uint8_t direction = 1;   // direction of the on-off toggle 1 = forward(0-7) and 0 = backward(7-0)
-uint8_t current_mode = 0; // mode 0 = off, mode 1 = PA1, mode 2 = PA2, mode 3 = PA3
+//TODO: Define and initialise the global varibales required
+/*
+  start_time
+  end_time
+  execution_time 
+  checksum: should be uint64_t
+  initial width and height maybe or you might opt for an array??
+*/
+uint32_t start_time, end_time;
+uint32_t execution_time;
+uint64_t checksum;
+//int ImageDimensions[5] = {128, 160, 192, 224, 256};
+int height = 128, width = 128;
+#define SCALE 1000000LL
 
-// Array for the button pins
-const uint16_t button_pins[4] = {GPIO_PIN_0, GPIO_PIN_1, GPIO_PIN_2, GPIO_PIN_3};
-const uint16_t led_pins[8] = {GPIO_PIN_0, GPIO_PIN_1, GPIO_PIN_2, GPIO_PIN_3, GPIO_PIN_4, GPIO_PIN_5, GPIO_PIN_6, GPIO_PIN_7};
 
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
 void SystemClock_Config(void);
 static void MX_GPIO_Init(void);
-static void MX_TIM16_Init(void);
 /* USER CODE BEGIN PFP */
-void TIM16_IRQHandler(void);
+uint64_t calculate_mandelbrot_fixed_point_arithmetic(int width, int height, int max_iterations);
+uint64_t calculate_mandelbrot_double(int width, int height, int max_iterations);
+
+
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-// Helper Function for mode 3
-void SetLEDs(uint8_t pattern) {
-    for (int i = 0; i < 8; i++) {
-        if (pattern & (1 << i))
-            HAL_GPIO_WritePin(GPIOB, led_pins[i], GPIO_PIN_SET);
-        else
-            HAL_GPIO_WritePin(GPIOB, led_pins[i], GPIO_PIN_RESET);
-    }
-}
-
-// Mode 1
-void Mode1_Update(void)
-{
-    // 1️ Turn OFF all LEDs
-    for (int i = 0; i < 8; i++) {
-        HAL_GPIO_WritePin(GPIOB, led_pins[i], GPIO_PIN_RESET);
-    }
-
-    // 2️ Turn ON the current LED
-    HAL_GPIO_WritePin(GPIOB, led_pins[current_led], GPIO_PIN_SET);
-
-    // 3️ Update LED position
-    if (direction == 1) {
-        // Moving forward
-        current_led++;
-        if (current_led > 7) {
-            // After LED7, go back to LED6 and reverse
-            current_led = 6;
-            direction = 0;
-        }
-    }
-    else {
-        // Moving backward
-        if (current_led == 0) {
-            // Reached LED0, change direction to forward
-            direction = 1;
-            current_led = 1; // Move to next LED forward next
-        } else {
-            current_led--;
-        }
-    }
-}
-
-// Mode 2
-
-void Mode2_Update(void)
-{
-    //  Turn ON all LEDs first
-    for (int i = 0; i < 8; i++) {
-        HAL_GPIO_WritePin(GPIOB, led_pins[i], GPIO_PIN_SET);
-    }
-
-    //  Turn OFF the current LED
-    HAL_GPIO_WritePin(GPIOB, led_pins[current_led], GPIO_PIN_RESET);
-
-    //  Update LED position (same logic as Mode 1)
-    if (direction == 1) {
-        current_led++;
-        if (current_led > 7) {
-            current_led = 6; // reverse at end
-            direction = 0;
-        }
-    } else {
-        if (current_led == 0) {
-            direction = 1;
-            current_led = 1;
-        } else {
-            current_led--;
-        }
-    }
-}
-
-// Mode 3
-
-// Globals for mode 3 state machine
-uint8_t mode3_step = 0;
-uint32_t mode3_last_time = 0;
-uint8_t mode3_pattern = 0;
-int8_t mode3_led_off_index = 0;
-uint32_t mode3_off_delay = 0;
-
-void Mode3_Update_NonBlocking(void) {
-    uint32_t now = HAL_GetTick();
-
-    switch (mode3_step) {
-        case 0:
-            // Start: all LEDs off
-            SetLEDs(0);
-            mode3_pattern = rand() % 256;
-            mode3_last_time = now;
-            mode3_step = 1;
-            break;
-
-        case 1:
-            // Show random pattern
-            SetLEDs(mode3_pattern);
-            if (now - mode3_last_time >= (100 + rand() % 1401)) {
-                mode3_led_off_index = 0;
-                mode3_last_time = now;
-                mode3_step = 2;
-            }
-            break;
-
-        case 2:
-            // Turn off LEDs one by one
-            if (mode3_led_off_index < 8) {
-                if (mode3_pattern & (1 << mode3_led_off_index)) {
-                    HAL_GPIO_WritePin(GPIOB, led_pins[mode3_led_off_index], GPIO_PIN_RESET);
-                    mode3_off_delay = 100 + rand() % 51; 
-                    mode3_last_time = now;
-                    mode3_step = 3; // wait delay after off
-                } else {
-                    mode3_led_off_index++;
-                }
-            } else {
-                // Finished, go back to step 0
-                mode3_step = 0;
-            }
-            break;
-
-        case 3:
-            // Delay after turning one LED off
-            if (now - mode3_last_time >= mode3_off_delay) {
-                mode3_led_off_index++;
-                mode3_step = 2;
-            }
-            break;
-    }
-}
-
 
 /* USER CODE END 0 */
 
@@ -204,7 +82,6 @@ void Mode3_Update_NonBlocking(void) {
   */
 int main(void)
 {
-
   /* USER CODE BEGIN 1 */
 
   /* USER CODE END 1 */
@@ -215,24 +92,43 @@ int main(void)
   HAL_Init();
 
   /* USER CODE BEGIN Init */
+
   /* USER CODE END Init */
 
   /* Configure the system clock */
   SystemClock_Config();
 
   /* USER CODE BEGIN SysInit */
+
   /* USER CODE END SysInit */
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
-  MX_TIM16_Init();
   /* USER CODE BEGIN 2 */
+  //TODO: Turn on LED 0 to signify the start of the operation
+  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0, GPIO_PIN_SET);
 
-  // TODO: Start timer TIM16
-  HAL_TIM_Base_Start_IT(&htim16);
-  srand(HAL_GetTick()); // Seed RNG
+  //TODO: Record the start time
+  start_time = HAL_GetTick();
+  
+  //TODO: Call the Mandelbrot Function and store the output in the checksum variable defined initially
+  checksum = calculate_mandelbrot_double(width, height, MAX_ITER);
 
- 
+  //TODO: Record the end time
+  end_time = HAL_GetTick();
+
+  //TODO: Calculate the execution time
+  execution_time = end_time - start_time;
+
+  //TODO: Turn on LED 1 to signify the end of the operation
+  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_1, GPIO_PIN_SET);
+  
+  //TODO: Hold the LEDs on for a 1s delay
+  HAL_Delay(1000);
+
+  //TODO: Turn off the LEDs
+  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0|GPIO_PIN_1, GPIO_PIN_RESET);
+  
 
   /* USER CODE END 2 */
 
@@ -240,51 +136,9 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-
-    // TODO: Check pushbuttons to change timer delay
-	  // MODE 1 ACTIVATION 
-	     if (HAL_GPIO_ReadPin(GPIOA, button_pins[1]) == GPIO_PIN_RESET) {
-	         current_mode = 1;
-	         current_led = 0;
-	         direction = 1;
-	     }
-
-	   // MODE 2 ACTIVATION 
-	     if (HAL_GPIO_ReadPin(GPIOA, button_pins[2]) == GPIO_PIN_RESET) {
-	         current_mode = 2;
-	         current_led = 0;
-	         direction = 1;
-	     }
-
-	     // MODE 3 ACTIVATION 
-	    if (HAL_GPIO_ReadPin(GPIOA, button_pins[3]) == GPIO_PIN_RESET) {
-	     	 current_mode = 3;
-	     	     }
-
-
-	     // TIMER SPEED TOGGLE 
-	     if (HAL_GPIO_ReadPin(GPIOA, button_pins[0]) == GPIO_PIN_RESET) {
-	         // Toggle ARR value (auto-reload register)
-	         if (TIM16->ARR == 1000 - 1) {
-	             TIM16->ARR = 500 - 1;  // 0.5 s delay
-	         } else {
-	             TIM16->ARR = 1000 - 1; // 1 s delay
-	         }
-
-	         HAL_Delay(200); // crude debounce delay
-	     }
-
-
-	     // Run sparkle mode manually
-	     if (current_mode == 3) {
-	    	 Mode3_Update_NonBlocking();	     }
-
-    
-
   }
   /* USER CODE END 3 */
 }
@@ -295,66 +149,33 @@ int main(void)
   */
 void SystemClock_Config(void)
 {
-  LL_FLASH_SetLatency(LL_FLASH_LATENCY_0);
-  while(LL_FLASH_GetLatency() != LL_FLASH_LATENCY_0)
-  {
-  }
-  LL_RCC_HSI_Enable();
+  RCC_OscInitTypeDef RCC_OscInitStruct = {0};
+  RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
 
-   /* Wait till HSI is ready */
-  while(LL_RCC_HSI_IsReady() != 1)
-  {
-
-  }
-  LL_RCC_HSI_SetCalibTrimming(16);
-  LL_RCC_SetAHBPrescaler(LL_RCC_SYSCLK_DIV_1);
-  LL_RCC_SetAPB1Prescaler(LL_RCC_APB1_DIV_1);
-  LL_RCC_SetSysClkSource(LL_RCC_SYS_CLKSOURCE_HSI);
-
-   /* Wait till System clock is ready */
-  while(LL_RCC_GetSysClkSource() != LL_RCC_SYS_CLKSOURCE_STATUS_HSI)
-  {
-
-  }
-  LL_SetSystemCoreClock(8000000);
-
-   /* Update the time base */
-  if (HAL_InitTick (TICK_INT_PRIORITY) != HAL_OK)
-  {
-    Error_Handler();
-  }
-}
-
-/**
-  * @brief TIM16 Initialization Function
-  * @param None
-  * @retval None
+  /** Initializes the RCC Oscillators according to the specified parameters
+  * in the RCC_OscInitTypeDef structure.
   */
-static void MX_TIM16_Init(void)
-{
-
-  /* USER CODE BEGIN TIM16_Init 0 */
-
-  /* USER CODE END TIM16_Init 0 */
-
-  /* USER CODE BEGIN TIM16_Init 1 */
-
-  /* USER CODE END TIM16_Init 1 */
-  htim16.Instance = TIM16;
-  htim16.Init.Prescaler = 8000-1;
-  htim16.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim16.Init.Period = 1000-1;
-  htim16.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
-  htim16.Init.RepetitionCounter = 0;
-  htim16.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
-  if (HAL_TIM_Base_Init(&htim16) != HAL_OK)
+  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSI;
+  RCC_OscInitStruct.HSIState = RCC_HSI_ON;
+  RCC_OscInitStruct.HSICalibrationValue = RCC_HSICALIBRATION_DEFAULT;
+  RCC_OscInitStruct.PLL.PLLState = RCC_PLL_NONE;
+  if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
   {
     Error_Handler();
   }
-  /* USER CODE BEGIN TIM16_Init 2 */
-  NVIC_EnableIRQ(TIM16_IRQn);
-  /* USER CODE END TIM16_Init 2 */
 
+  /** Initializes the CPU, AHB and APB buses clocks
+  */
+  RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK|RCC_CLOCKTYPE_SYSCLK
+                              |RCC_CLOCKTYPE_PCLK1;
+  RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_HSI;
+  RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
+  RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV1;
+
+  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_0) != HAL_OK)
+  {
+    Error_Handler();
+  }
 }
 
 /**
@@ -364,149 +185,88 @@ static void MX_TIM16_Init(void)
   */
 static void MX_GPIO_Init(void)
 {
-  LL_GPIO_InitTypeDef GPIO_InitStruct = {0};
+  GPIO_InitTypeDef GPIO_InitStruct = {0};
 /* USER CODE BEGIN MX_GPIO_Init_1 */
 /* USER CODE END MX_GPIO_Init_1 */
 
   /* GPIO Ports Clock Enable */
-  LL_AHB1_GRP1_EnableClock(LL_AHB1_GRP1_PERIPH_GPIOF);
-  LL_AHB1_GRP1_EnableClock(LL_AHB1_GRP1_PERIPH_GPIOA);
-  LL_AHB1_GRP1_EnableClock(LL_AHB1_GRP1_PERIPH_GPIOB);
+  __HAL_RCC_GPIOB_CLK_ENABLE();
+  __HAL_RCC_GPIOA_CLK_ENABLE();
 
-  /**/
-  LL_GPIO_ResetOutputPin(LED0_GPIO_Port, LED0_Pin);
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0|GPIO_PIN_1, GPIO_PIN_RESET);
 
-  /**/
-  LL_GPIO_ResetOutputPin(LED1_GPIO_Port, LED1_Pin);
-
-  /**/
-  LL_GPIO_ResetOutputPin(LED2_GPIO_Port, LED2_Pin);
-
-  /**/
-  LL_GPIO_ResetOutputPin(LED3_GPIO_Port, LED3_Pin);
-
-  /**/
-  LL_GPIO_ResetOutputPin(LED4_GPIO_Port, LED4_Pin);
-
-  /**/
-  LL_GPIO_ResetOutputPin(LED5_GPIO_Port, LED5_Pin);
-
-  /**/
-  LL_GPIO_ResetOutputPin(LED6_GPIO_Port, LED6_Pin);
-
-  /**/
-  LL_GPIO_ResetOutputPin(LED7_GPIO_Port, LED7_Pin);
-
-  /**/
-  GPIO_InitStruct.Pin = Button0_Pin;
-  GPIO_InitStruct.Mode = LL_GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = LL_GPIO_PULL_UP;
-  LL_GPIO_Init(Button0_GPIO_Port, &GPIO_InitStruct);
-
-  /**/
-  GPIO_InitStruct.Pin = Button1_Pin;
-  GPIO_InitStruct.Mode = LL_GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = LL_GPIO_PULL_UP;
-  LL_GPIO_Init(Button1_GPIO_Port, &GPIO_InitStruct);
-
-  /**/
-  GPIO_InitStruct.Pin = Button2_Pin;
-  GPIO_InitStruct.Mode = LL_GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = LL_GPIO_PULL_UP;
-  LL_GPIO_Init(Button2_GPIO_Port, &GPIO_InitStruct);
-
-  /**/
-  GPIO_InitStruct.Pin = Button3_Pin;
-  GPIO_InitStruct.Mode = LL_GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = LL_GPIO_PULL_UP;
-  LL_GPIO_Init(Button3_GPIO_Port, &GPIO_InitStruct);
-
-  /**/
-  GPIO_InitStruct.Pin = LED0_Pin;
-  GPIO_InitStruct.Mode = LL_GPIO_MODE_OUTPUT;
-  GPIO_InitStruct.Speed = LL_GPIO_SPEED_FREQ_LOW;
-  GPIO_InitStruct.OutputType = LL_GPIO_OUTPUT_PUSHPULL;
-  GPIO_InitStruct.Pull = LL_GPIO_PULL_NO;
-  LL_GPIO_Init(LED0_GPIO_Port, &GPIO_InitStruct);
-
-  /**/
-  GPIO_InitStruct.Pin = LED1_Pin;
-  GPIO_InitStruct.Mode = LL_GPIO_MODE_OUTPUT;
-  GPIO_InitStruct.Speed = LL_GPIO_SPEED_FREQ_LOW;
-  GPIO_InitStruct.OutputType = LL_GPIO_OUTPUT_PUSHPULL;
-  GPIO_InitStruct.Pull = LL_GPIO_PULL_NO;
-  LL_GPIO_Init(LED1_GPIO_Port, &GPIO_InitStruct);
-
-  /**/
-  GPIO_InitStruct.Pin = LED2_Pin;
-  GPIO_InitStruct.Mode = LL_GPIO_MODE_OUTPUT;
-  GPIO_InitStruct.Speed = LL_GPIO_SPEED_FREQ_LOW;
-  GPIO_InitStruct.OutputType = LL_GPIO_OUTPUT_PUSHPULL;
-  GPIO_InitStruct.Pull = LL_GPIO_PULL_NO;
-  LL_GPIO_Init(LED2_GPIO_Port, &GPIO_InitStruct);
-
-  /**/
-  GPIO_InitStruct.Pin = LED3_Pin;
-  GPIO_InitStruct.Mode = LL_GPIO_MODE_OUTPUT;
-  GPIO_InitStruct.Speed = LL_GPIO_SPEED_FREQ_LOW;
-  GPIO_InitStruct.OutputType = LL_GPIO_OUTPUT_PUSHPULL;
-  GPIO_InitStruct.Pull = LL_GPIO_PULL_NO;
-  LL_GPIO_Init(LED3_GPIO_Port, &GPIO_InitStruct);
-
-  /**/
-  GPIO_InitStruct.Pin = LED4_Pin;
-  GPIO_InitStruct.Mode = LL_GPIO_MODE_OUTPUT;
-  GPIO_InitStruct.Speed = LL_GPIO_SPEED_FREQ_LOW;
-  GPIO_InitStruct.OutputType = LL_GPIO_OUTPUT_PUSHPULL;
-  GPIO_InitStruct.Pull = LL_GPIO_PULL_NO;
-  LL_GPIO_Init(LED4_GPIO_Port, &GPIO_InitStruct);
-
-  /**/
-  GPIO_InitStruct.Pin = LED5_Pin;
-  GPIO_InitStruct.Mode = LL_GPIO_MODE_OUTPUT;
-  GPIO_InitStruct.Speed = LL_GPIO_SPEED_FREQ_LOW;
-  GPIO_InitStruct.OutputType = LL_GPIO_OUTPUT_PUSHPULL;
-  GPIO_InitStruct.Pull = LL_GPIO_PULL_NO;
-  LL_GPIO_Init(LED5_GPIO_Port, &GPIO_InitStruct);
-
-  /**/
-  GPIO_InitStruct.Pin = LED6_Pin;
-  GPIO_InitStruct.Mode = LL_GPIO_MODE_OUTPUT;
-  GPIO_InitStruct.Speed = LL_GPIO_SPEED_FREQ_LOW;
-  GPIO_InitStruct.OutputType = LL_GPIO_OUTPUT_PUSHPULL;
-  GPIO_InitStruct.Pull = LL_GPIO_PULL_NO;
-  LL_GPIO_Init(LED6_GPIO_Port, &GPIO_InitStruct);
-
-  /**/
-  GPIO_InitStruct.Pin = LED7_Pin;
-  GPIO_InitStruct.Mode = LL_GPIO_MODE_OUTPUT;
-  GPIO_InitStruct.Speed = LL_GPIO_SPEED_FREQ_LOW;
-  GPIO_InitStruct.OutputType = LL_GPIO_OUTPUT_PUSHPULL;
-  GPIO_InitStruct.Pull = LL_GPIO_PULL_NO;
-  LL_GPIO_Init(LED7_GPIO_Port, &GPIO_InitStruct);
+  /*Configure GPIO pins : PB0 PB1 */
+  GPIO_InitStruct.Pin = GPIO_PIN_0|GPIO_PIN_1;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
 /* USER CODE BEGIN MX_GPIO_Init_2 */
 /* USER CODE END MX_GPIO_Init_2 */
 }
 
 /* USER CODE BEGIN 4 */
-void TIM16_IRQHandler(void)
-{
-	// Allow interrupt
-	HAL_TIM_IRQHandler(&htim16);
+//TODO: Mandelbroat using variable type integers and fixed point arithmetic
+uint64_t calculate_mandelbrot_fixed_point_arithmetic(int width, int height, int max_iterations){
+	uint64_t mandelbrot_sum = 0;
 
-	// TODO: Change LED pattern
-	if (current_mode == 1) {
-	        Mode1_Update();
-	    }
+	for (int y_value = 0; y_value < height; y_value++)	{
+		for (int x_value = 0; x_value <  width; x_value++)	{
+			int64_t x_0 = ((uint64_t)x_value * 3500000 / width) - 2500000;  // (x/width)*3.5 - 2.5 scaled by 1e6
+			int64_t y_0 = ((uint64_t)y_value * 2000000 / height) - 1000000; // (y/height)*2.0 - 1.0 scaled by 1e6
 
-	else if (current_mode == 2) {
-	    Mode2_Update();
+			int64_t x_i = 0;
+			int64_t y_i = 0;
+			int iteration = 0;
+
+			while ((iteration < max_iterations))	{
+				// Multiply and then divide by SCALE to keep scaling correct
+				uint64_t x_i_sq = (x_i * x_i) / SCALE;
+				uint64_t y_i_sq = (y_i * y_i) / SCALE;
+
+				// Check magnitude squared <= 4.0 scaled
+				// 4.0 * SCALE = 4,000,000
+				if ((x_i_sq + y_i_sq) > 4000000) {
+					break;
+				}
+
+				y_i = (2 * x_i * y_i)/SCALE + y_0;
+				x_i = x_i_sq - y_i_sq + x_0;
+				iteration++;
+			}
+			mandelbrot_sum += iteration;
+		}
 	}
-
-
+    return mandelbrot_sum;
 }
 
+//TODO: Mandelbroat using variable type double
+uint64_t calculate_mandelbrot_double(int width, int height, int max_iterations){
+    uint64_t mandelbrot_sum = 0;
+
+    //TODO: Complete the function implementation
+    for (int y_value = 0; y_value < height; y_value++)	{
+		for (int x_value = 0; x_value <  width; x_value++)	{
+			double x_0 = (double)x_value * 3.5 / width - 2.5;
+			double y_0 = (double)y_value * 2.0 / height - 1.0;
+
+			double x_i = 0.0;
+			double y_i = 0.0;
+			int iteration = 0;
+
+			while ((iteration < max_iterations) && ((x_i * x_i + y_i * y_i) <= 4.0)) {
+				double temp = x_i * x_i - y_i * y_i;
+				y_i = 2.0f * x_i * y_i + y_0;
+				x_i = temp + x_0;
+				iteration++;
+			}
+			mandelbrot_sum += iteration;
+		}
+	}
+	return mandelbrot_sum;
+}
 
 /* USER CODE END 4 */
 
