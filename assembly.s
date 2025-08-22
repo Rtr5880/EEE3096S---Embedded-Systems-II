@@ -43,7 +43,7 @@ main_loop:
 
     @ Mask for bits 0-3
     MOVS R0, #0x0F
-    ANDS R5, R5, R0            @ R5 &= 0x0F
+    ANDS R5, R5, R0            @ R5 = R5 & 0x0F
 
     @ SW2 check (bit 2 = 0)
     MOVS R0, #0x04             @ Mask for SW2
