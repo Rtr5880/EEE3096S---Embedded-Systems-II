@@ -37,9 +37,9 @@ ASM_Main:
 main_loop:
 
 	main_loop:
-    @ Read pushbuttons (SW0-SW3 from GPIOA->IDR)
+    @ Read pushbuttons (SW0-SW3 from GPIOA_IDR)
     LDR R4, GPIOA_BASE
-    LDR R5, [R4, #0x10]       @ R5 = GPIOA->IDR
+    LDR R5, [R4, #0x10]       @ R5 = GPIOA_IDR
 
     @ Mask for bits 0-3
     MOVS R0, #0x0F
@@ -123,5 +123,5 @@ GPIOB_BASE:  		.word 0x48000400
 MODER_OUTPUT: 		.word 0x5555
 
 @ TODO: Add your own values for these delays
-LONG_DELAY_CNT: 	.word 1400000    @ ~0.7s
-SHORT_DELAY_CNT: 	.word 600000   @~0.3s
+LONG_DELAY_CNT: 	.word 1400000    @ 0.7s
+SHORT_DELAY_CNT: 	.word 600000   @ 0.3s
