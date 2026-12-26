@@ -7,6 +7,7 @@ Practicals for the EEE3096S Embedded Systems II course at the University of Cape
 | `practical-1a/` | LED patterns selected with pushbuttons | STM32F0 | Timer interrupts, GPIO, state machine |
 | `practical-1b/` | Mandelbrot benchmark | STM32F0 | Fixed-point and floating-point arithmetic, timing |
 | `practical-2/` | LED counter | STM32F0 | ARM Thumb assembly, register access |
+| `practical-3/` | Mandelbrot performance study (results only) | STM32F0, STM32F4 | Benchmarking, floating-point unit, compiler optimisation |
 | `practical-4/` | Waveform and audio playback | STM32F4 | DMA, PWM, external interrupts, LCD |
 
 ## Practicals
@@ -17,11 +18,13 @@ Practicals for the EEE3096S Embedded Systems II course at the University of Cape
 
 **2: LED counter in assembly.** Counts up in binary on eight LEDs. Buttons change the step size, change the speed, show the fixed pattern `0xAA`, or freeze the count.
 
+**3: Performance study.** Compares the Mandelbrot benchmark on two microcontrollers across number formats, image sizes and compiler settings. The [write-up](practical-3/README.md) has the results.
+
 **4: Waveform and audio playback.** Plays sine, sawtooth, triangle, piano, guitar and drum samples from 512-point lookup tables. DMA copies each sample to the PWM duty cycle without using the CPU, and a button switches between waveforms and updates the LCD.
 
 ## Running the code
 
-Each folder holds only the source file written for that practical. To run one, add it to an STM32CubeIDE project for the matching board, with the course's project files. Practical 4 also needs the course LCD driver (`lcd_stm32f4.h`).
+Each folder except `practical-3/` holds only the source file written for that practical. To run one, add it to an STM32CubeIDE project for the matching board, with the course's project files. Practical 4 also needs the course LCD driver (`lcd_stm32f4.h`).
 
 ## Team
 
